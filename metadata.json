@@ -1,0 +1,6 @@
+{
+  "name": "مرآة الشاشة - ScreenCast LAN",
+  "description": "عرض شاشة الهاتف على الكمبيوتر مباشرة عبر نفس شبكة Wi-Fi باستخدام WebRTC و Socket.io",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>مرآة الشاشة - ScreenCast LAN</title>
+    <meta
+      name="description"
+      content="عرض شاشة الهاتف على الكمبيوتر مباشرة عبر نفس شبكة Wi-Fi باستخدام WebRTC و Socket.io"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Top Bar (3-zone contract) -->
+      <header class="top-bar">
+        <a href="/" class="brand-mark">مرآة الشاشة</a>
+
+        <nav class="mode-switch" aria-label="وضع الجهاز">
+          <button
+            type="button"
+            id="btnModeReceiver"
+            class="mode-btn is-active"
+            data-mode="receiver"
+          >
+            شاشة الكمبيوتر (المستقبل)
+          </button>
+          <button
+            type="button"
+            id="btnModeSender"
+            class="mode-btn"
+            data-mode="sender"
+          >
+            الهاتف (المرسل)
+          </button>
+        </nav>
+
+        <div class="top-actions">
+          <button
+            type="button"
+            id="btnNewRoomTop"
+            class="btn btn-secondary"
+            title="توليد رمز اقتران جديد"
+          >
+            رمز جديد
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Workspace -->
+      <main class="main-content">
+        <!-- ===================== RECEIVER VIEW (COMPUTER) ===================== -->
+        <section id="receiverView" class="view-panel" aria-label="واجهة الكمبيوتر المستقبل">
+          <!-- Pairing State -->
+          <div id="receiverPairingState" class="pairing-layout">
+            <div class="pairing-info-card">
+              <div class="section-kicker" id="networkPolicyNotice">
+                حماية الشبكة المحلية مفعّلة · نفس شبكة Wi-Fi مطلوبة
+              </div>
+              <h1 class="hero-title">اعرض شاشة هاتفك على الكمبيوتر فوراً</h1>
+              <p class="hero-subtitle">
+                امسح رمز الاستجابة السريعة (QR) بكاميرا الهاتف أو أدخل رمز الغرفة
+                المكون من 6 أرقام لبدء البث المباشر بزمن استجابة منخفض.
+              </p>
+
+              <div class="code-box">
+                <div class="code-label">رمز الغرفة السريع</div>
+                <div class="code-display-row">
+                  <div id="roomCodeDisplay" class="room-code-digits tabular-nums">
+                    ------
+                  </div>
+                  <div class="code-actions">
+                    <button
+                      type="button"
+                      id="btnCopyJoinLink"
+                      class="btn btn-primary"
+                    >
+                      نسخ الرابط
+                    </button>
+                    <button
+                      type="button"
+                      id="btnRegenerateCode"
+                      class="btn btn-ghost"
+                    >
+                      تحديث الرمز
+                    </button>
+                  </div>
+                </div>
+                <div id="copyFeedback" class="feedback-line" aria-live="polite"></div>
+              </div>
+
+              <ol class="steps-list">
+                <li>
+                  <span class="step-index tabular-nums">01</span>
+                  <span>تأكد من اتصال الهاتف والكمبيوتر بنفس شبكة Wi-Fi.</span>
+                </li>
+                <li>
+                  <span class="step-index tabular-nums">02</span>
+                  <span>امسح رمز QR من هاتفك أو افتح الرابط وأدخل الرمز أعلاه.</span>
+                </li>
+                <li>
+                  <span class="step-index tabular-nums">03</span>
+                  <span>اضغط على «بدء مشاركة الشاشة» ليظهر العرض هنا مباشرة.</span>
+                </li>
+              </ol>
+            </div>
+
+            <div class="qr-card">
+              <div class="qr-frame" id="qrFrame">
+                <img
+                  id="qrImage"
+                  src=""
+                  alt="رمز QR للاتصال بالغرفة"
+                  class="qr-image"
+                  hidden
+                />
+                <div id="qrSkeleton" class="qr-loading">جاري تجهيز رمز QR...</div>
+              </div>
+              <div class="qr-meta">
+                <div class="qr-caption">امسح الرمز بكاميرا الهاتف للانضمام التلقائي</div>
+                <div id="joinUrlText" class="join-url-text" dir="ltr"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active / Mirroring Stage -->
+          <div id="receiverStageState" class="stage-layout" hidden>
+            <div class="stage-toolbar">
+              <div class="stage-status-group">
+                <span id="receiverLiveDot" class="live-indicator" hidden></span>
+                <span id="receiverStatusText" class="stage-status-text">
+                  الهاتف متصل · بانتظار بدء البث
+                </span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span class="stage-room-tag tabular-nums">
+                  غرفة <strong id="stageRoomCode">------</strong>
+                </span>
+              </div>
+
+              <div class="stage-metrics tabular-nums" id="stageMetrics">
+                <span id="metricResolution">-- × --</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span id="metricFps">-- fps</span>
+                <span class="meta-sep" aria-hidden="true">·</span>
+                <span id="metricBitrate">-- kbps</span>
+              </div>
+
+              <div class="stage-controls">
+                <button
+                  type="button"
+                  id="btnToggleMute"
+                  class="btn btn-secondary"
+                  disabled
+                >
+                  كتم الصوت
+                </button>
+                <button
+                  type="button"
+                  id="btnFullscreen"
+                  class="btn btn-primary"
+                >
+                  ملء الشاشة
+                </button>
+                <button
+                  type="button"
+                  id="btnKickPeer"
+                  class="btn btn-danger-ghost"
+                >
+                  قطع الاتصال
+                </button>
+              </div>
+            </div>
+
+            <div id="videoViewport" class="video-viewport">
+              <video
+                id="remoteVideo"
+                class="remote-video"
+                autoplay
+                playsinline
+              ></video>
+
+              <div id="waitingStreamOverlay" class="waiting-overlay">
+                <div class="waiting-card">
+                  <svg
+                    class="waiting-icon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.75"
+                    aria-hidden="true"
+                  >
+                    <rect x="7" y="2" width="10" height="20" rx="2" />
+                    <path d="M12 18h.01" />
+                  </svg>
+                  <h2 class="waiting-title">تم اقتران الهاتف بنجاح</h2>
+                  <p class="waiting-desc">
+                    اضغط على زر «بدء مشاركة الشاشة» على شاشة هاتفك لبدء البث المباشر هنا.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                id="btnUnmutePrompt"
+                class="unmute-floating"
+                hidden
+              >
+                اضغط لتشغيل الصوت
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== SENDER VIEW (PHONE) ===================== -->
+        <section id="senderView" class="view-panel" hidden aria-label="واجهة الهاتف المرسل">
+          <div class="sender-container">
+            <!-- Join Room Card -->
+            <div id="senderJoinCard" class="sender-card">
+              <div class="section-kicker">وضع الإرسال من الهاتف</div>
+              <h1 class="sender-title">الاتصال بجهاز الكمبيوتر</h1>
+              <p class="sender-subtitle">
+                أدخل رمز الغرفة المكون من 6 أرقام الظاهر على شاشة الكمبيوتر، أو امسح رمز QR مباشرة.
+              </p>
+
+              <form id="joinRoomForm" class="join-form" novalidate>
+                <label for="roomCodeInput" class="input-label">رمز الغرفة (6 أرقام)</label>
+                <input
+                  id="roomCodeInput"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]{6}"
+                  maxlength="6"
+                  autocomplete="one-time-code"
+                  placeholder="123456"
+                  class="room-input tabular-nums"
+                  dir="ltr"
+                  required
+                />
+                <button type="submit" id="btnJoinRoom" class="btn btn-primary btn-lg">
+                  اتصال بالغرفة
+                </button>
+              </form>
+
+              <div
+                id="senderErrorAlert"
+                class="alert-box alert-error"
+                role="alert"
+                hidden
+              >
+                <div class="alert-title" id="senderErrorTitle">تعذر الاتصال</div>
+                <div class="alert-message" id="senderErrorMessage"></div>
+              </div>
+            </div>
+
+            <!-- Connected Broadcast Controls -->
+            <div id="senderControlCard" class="sender-card" hidden>
+              <div class="sender-connected-header">
+                <div>
+                  <div class="section-kicker" id="senderVerifiedText">
+                    تم التحقق من نفس شبكة Wi-Fi
+                  </div>
+                  <h2 class="sender-title">
+                    متصل بالغرفة <span id="senderConnectedCode" class="tabular-nums">------</span>
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  id="btnLeaveRoom"
+                  class="btn btn-ghost"
+                >
+                  مغادرة
+                </button>
+              </div>
+
+              <div id="senderCapabilityNotice" class="alert-box alert-warning" hidden>
+                <div class="alert-title">مشاركة الشاشة غير مدعومة في هذا المتصفح</div>
+                <div class="alert-message">
+                  بعض متصفحات الهواتف (مثل Safari على iOS) لا تدعم التقاط الشاشة عبر المتصفح. يمكنك استخدام خيار مشاركة الكاميرا كبديل فوري.
+                </div>
+              </div>
+
+              <div id="senderStreamError" class="alert-box alert-error" role="alert" hidden>
+                <div class="alert-title">تعذر بدء البث</div>
+                <div class="alert-message" id="senderStreamErrorText"></div>
+              </div>
+
+              <div class="sender-actions-stack">
+                <button
+                  type="button"
+                  id="btnStartScreenShare"
+                  class="btn btn-primary btn-lg"
+                >
+                  بدء مشاركة الشاشة
+                </button>
+
+                <button
+                  type="button"
+                  id="btnStartCameraShare"
+                  class="btn btn-secondary btn-lg"
+                >
+                  مشاركة الكاميرا (خيار بديل)
+                </button>
+
+                <button
+                  type="button"
+                  id="btnStopShare"
+                  class="btn btn-danger btn-lg"
+                  hidden
+                >
+                  إيقاف البث المباشر
+                </button>
+              </div>
+
+              <div id="localPreviewBox" class="local-preview-box" hidden>
+                <div class="local-preview-header">
+                  <span class="live-indicator"></span>
+                  <span id="localPreviewLabel">البث المباشر نشط الآن</span>
+                </div>
+                <video
+                  id="localPreviewVideo"
+                  class="local-preview-video"
+                  autoplay
+                  muted
+                  playsinline
+                ></video>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>
