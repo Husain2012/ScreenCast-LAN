@@ -36,7 +36,11 @@
   const btnKickPeer = document.getElementById('btnKickPeer');
   const videoViewport = document.getElementById('videoViewport');
   const remoteVideo = document.getElementById('remoteVideo');
+  const remoteSnapshotImage = document.getElementById('remoteSnapshotImage');
   const waitingStreamOverlay = document.getElementById('waitingStreamOverlay');
+  const waitingTitle = document.getElementById('waitingTitle');
+  const waitingDesc = document.getElementById('waitingDesc');
+  const receiverFallbackNote = document.getElementById('receiverFallbackNote');
   const btnUnmutePrompt = document.getElementById('btnUnmutePrompt');
 
   const senderView = document.getElementById('senderView');
@@ -51,16 +55,28 @@
 
   const senderVerifiedText = document.getElementById('senderVerifiedText');
   const senderConnectedCode = document.getElementById('senderConnectedCode');
+  const senderStreamStateText = document.getElementById('senderStreamStateText');
   const btnLeaveRoom = document.getElementById('btnLeaveRoom');
   const senderCapabilityNotice = document.getElementById('senderCapabilityNotice');
+  const senderFallbackTitle = document.getElementById('senderFallbackTitle');
+  const senderFallbackReasonText = document.getElementById('senderFallbackReasonText');
   const senderStreamError = document.getElementById('senderStreamError');
   const senderStreamErrorText = document.getElementById('senderStreamErrorText');
+  const primaryScreenShareBlock = document.getElementById('primaryScreenShareBlock');
+  const fallbackCameraSection = document.getElementById('fallbackCameraSection');
   const btnStartScreenShare = document.getElementById('btnStartScreenShare');
+  const btnFacingBack = document.getElementById('btnFacingBack');
+  const btnFacingFront = document.getElementById('btnFacingFront');
   const btnStartCameraShare = document.getElementById('btnStartCameraShare');
+  const activeBroadcastControls = document.getElementById('activeBroadcastControls');
+  const btnSwitchLiveCamera = document.getElementById('btnSwitchLiveCamera');
   const btnStopShare = document.getElementById('btnStopShare');
   const localPreviewBox = document.getElementById('localPreviewBox');
   const localPreviewLabel = document.getElementById('localPreviewLabel');
   const localPreviewVideo = document.getElementById('localPreviewVideo');
+  const snapshotFileInput = document.getElementById('snapshotFileInput');
+  const btnSendSnapshot = document.getElementById('btnSendSnapshot');
+  const snapshotStatusText = document.getElementById('snapshotStatusText');
 
   // Application State
   const socket = io();
@@ -70,6 +86,9 @@
   let currentJoinUrl = '';
   let peerConnection = null;
   let localMediaStream = null;
+  let activeBroadcastType = null; // 'screen' | 'camera-back' | 'camera-front' | null
+  let selectedCameraFacing = 'environment'; // 'environment' | 'user'
+  let fallbackReasonMessage = '';
   let pendingIceCandidates = [];
   let statsTimer = null;
   let prevBytesReceived = 0;
@@ -83,6 +102,14 @@
     return Boolean(
       navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'
     );
+  }
+
+  function getStreamModeLabel(mode) {
+    if (mode === 'screen') return 'مشاركة الشاشة';
+    if (mode === 'camera-back') return 'الكاميرا الخلفية';
+    if (mode === 'camera-front') return 'الكاميرا الأمامية';
+    if (mode === 'snapshot') return 'عرض لقطة من الهاتف';
+    return 'الوضع البديل';
   }
 
   function setMode(mode) {
@@ -111,10 +138,80 @@
       senderControlCard.hidden = true;
       senderJoinCard.hidden = false;
       clearSenderError();
-      if (!supportsDisplayMedia()) {
-        senderCapabilityNotice.hidden = false;
-      }
+      evaluateScreenShareCapability(false);
     }
+  }
+
+  // ==================== CAPABILITY & FALLBACK HANDLING ====================
+  function activateFallbackMode(title, reason, notifyHost = true) {
+    fallbackReasonMessage = reason;
+    senderFallbackTitle.textContent = title;
+    senderFallbackReasonText.textContent = reason;
+    senderCapabilityNotice.hidden = false;
+    primaryScreenShareBlock.hidden = true;
+    senderStreamStateText.textContent = 'الحالة: الوضع البديل مفعّل (الكاميرا أو إرسال لقطة)';
+
+    if (notifyHost && activeRoomCode) {
+      socket.emit('stream:status', {
+        state: 'fallback',
+        reason,
+      });
+    }
+  }
+
+  function evaluateScreenShareCapability(notifyHost = true) {
+    if (!supportsDisplayMedia()) {
+      activateFallbackMode(
+        'متصفح الهاتف لا يدعم مشاركة الشاشة',
+        'تم التبديل تلقائياً إلى الوضع البديل لأن هذا المتصفح لا يوفّر واجهة getDisplayMedia. يمكنك بث الكاميرا فوراً أو إرسال لقطة شاشة.',
+        notifyHost
+      );
+      return false;
+    }
+    senderCapabilityNotice.hidden = true;
+    primaryScreenShareBlock.hidden = false;
+    fallbackReasonMessage = '';
+    return true;
+  }
+
+  function classifyDisplayMediaError(err) {
+    const name = err?.name || '';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return {
+        title: 'تم رفض إذن مشاركة الشاشة',
+        reason:
+          'تم التبديل إلى الوضع البديل بعد رفض الإذن. يمكنك الآن بث الكاميرا الخلفية أو الأمامية أو إرسال لقطة للكمبيوتر دون انقطاع الاتصال.',
+      };
+    }
+    if (name === 'NotSupportedError' || name === 'TypeError') {
+      return {
+        title: 'مشاركة الشاشة غير مدعومة على هذا الجهاز',
+        reason:
+          'رفض متصفح الهاتف التقاط شاشة النظام (NotSupportedError). تم التبديل تلقائياً إلى الوضع البديل لتتمكن من استخدام بث الكاميرا أو إرسال لقطات.',
+      };
+    }
+    if (name === 'AbortError') {
+      return {
+        title: 'تم إلغاء مشاركة الشاشة',
+        reason:
+          'تم إلغاء اختيار الشاشة. يمكنك إعادة المحاولة أو استخدام بث الكاميرا بدلاً من الشاشة أدناه.',
+      };
+    }
+    return {
+      title: 'تعذر مشاركة الشاشة عبر المتصفح',
+      reason:
+        'تعذر الوصول لالتقاط الشاشة في هذا المتصفح. تم تفعيل الوضع البديل لاستخدام بث الكاميرا أو مشاركة الصور.',
+    };
+  }
+
+  function updateCameraFacingUI(facing) {
+    selectedCameraFacing = facing;
+    btnFacingBack.classList.toggle('is-active', facing === 'environment');
+    btnFacingFront.classList.toggle('is-active', facing === 'user');
+    btnSwitchLiveCamera.textContent =
+      facing === 'environment'
+        ? 'تبديل إلى الكاميرا الأمامية'
+        : 'تبديل إلى الكاميرا الخلفية';
   }
 
   // ==================== PEER CONNECTION HELPERS ====================
@@ -249,6 +346,8 @@
           ? event.streams[0]
           : new MediaStream([event.track]);
 
+      remoteSnapshotImage.hidden = true;
+      remoteVideo.hidden = false;
       remoteVideo.srcObject = stream;
       waitingStreamOverlay.hidden = true;
       receiverLiveDot.hidden = false;
@@ -266,7 +365,6 @@
         await remoteVideo.play();
         btnUnmutePrompt.hidden = true;
       } catch (_err) {
-        // Fallback if browser blocks unmuted autoplay
         remoteVideo.muted = true;
         updateMuteButtonLabel();
         await remoteVideo.play().catch(() => {});
@@ -283,7 +381,6 @@
       const state = peerConnection.connectionState;
       if (state === 'connected') {
         receiverLiveDot.hidden = false;
-        receiverStatusText.textContent = 'متصل · بث مباشر';
       } else if (state === 'connecting') {
         receiverStatusText.textContent = 'جاري تأسيس اتصال WebRTC...';
       } else if (state === 'disconnected' || state === 'failed') {
@@ -342,7 +439,10 @@
       senderJoinCard.hidden = true;
       senderControlCard.hidden = false;
       senderStreamError.hidden = true;
-      senderCapabilityNotice.hidden = supportsDisplayMedia();
+      snapshotStatusText.textContent = '';
+      senderStreamStateText.textContent = 'الحالة: متصل بالغرفة وجاهز للبث';
+
+      evaluateScreenShareCapability(true);
     });
   }
 
@@ -351,53 +451,96 @@
       localMediaStream.getTracks().forEach((track) => track.stop());
       localMediaStream = null;
     }
+    activeBroadcastType = null;
     localPreviewVideo.srcObject = null;
     localPreviewBox.hidden = true;
-    btnStopShare.hidden = true;
-    btnStartScreenShare.hidden = false;
-    btnStartCameraShare.hidden = false;
+    activeBroadcastControls.hidden = true;
+    btnSwitchLiveCamera.hidden = true;
+    fallbackCameraSection.hidden = false;
 
-    if (notifyPeer && currentMode === 'sender') {
+    if (supportsDisplayMedia() && !fallbackReasonMessage) {
+      primaryScreenShareBlock.hidden = false;
+      senderStreamStateText.textContent = 'الحالة: جاهز لبدء البث';
+    } else if (fallbackReasonMessage) {
+      senderStreamStateText.textContent = 'الحالة: الوضع البديل مفعّل';
+    } else {
+      senderStreamStateText.textContent = 'الحالة: جاهز لبدء البث';
+    }
+
+    if (notifyPeer && currentMode === 'sender' && activeRoomCode) {
       socket.emit('stream:stopped');
     }
     closePeerConnection();
   }
 
-  async function startBroadcast(mode) {
+  async function startBroadcast(requestedMode) {
     senderStreamError.hidden = true;
+
+    if (requestedMode === 'screen') {
+      if (!supportsDisplayMedia()) {
+        activateFallbackMode(
+          'متصفح الهاتف لا يدعم مشاركة الشاشة',
+          'تم التبديل تلقائياً إلى الوضع البديل لأن المتصفح لا يدعم getDisplayMedia. يمكنك بث الكاميرا مباشرة أو إرسال لقطة.',
+          true
+        );
+        return;
+      }
+    }
+
     stopLocalStream(false);
 
     try {
-      if (mode === 'screen') {
-        if (!supportsDisplayMedia()) {
-          senderCapabilityNotice.hidden = false;
-          throw new Error(
-            'متصفح الهاتف الحالي لا يدعم مشاركة الشاشة. استخدم زر مشاركة الكاميرا البديل.'
-          );
+      let broadcastMode = requestedMode;
+
+      if (requestedMode === 'screen') {
+        try {
+          localMediaStream = await navigator.mediaDevices.getDisplayMedia({
+            video: {
+              frameRate: { ideal: 60, max: 60 },
+            },
+            audio: true,
+          });
+          localPreviewLabel.textContent = 'بث مباشر: مشاركة شاشة الهاتف';
+          senderStreamStateText.textContent = 'البث الحالي: مشاركة الشاشة';
+          broadcastMode = 'screen';
+        } catch (screenErr) {
+          const classified = classifyDisplayMediaError(screenErr);
+          activateFallbackMode(classified.title, classified.reason, true);
+          return;
         }
-        localMediaStream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            frameRate: { ideal: 60, max: 60 },
-          },
-          audio: true,
-        });
-        localPreviewLabel.textContent = 'يتم الآن بث شاشة الهاتف مباشرة';
       } else {
+        const facing =
+          requestedMode === 'camera-front'
+            ? 'user'
+            : requestedMode === 'camera-back'
+            ? 'environment'
+            : selectedCameraFacing;
+
+        updateCameraFacingUI(facing);
+
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('المتصفح لا يدعم الوصول إلى الكاميرا.');
+          throw new Error('المتصفح لا يدعم الوصول إلى الكاميرا (getUserMedia).');
         }
+
         localMediaStream = await navigator.mediaDevices.getUserMedia({
           video: {
-            facingMode: 'environment',
+            facingMode: { ideal: facing },
             width: { ideal: 1280 },
             height: { ideal: 720 },
           },
           audio: true,
         });
-        localPreviewLabel.textContent = 'يتم الآن بث الكاميرا مباشرة';
+
+        broadcastMode = facing === 'user' ? 'camera-front' : 'camera-back';
+        const modeLabel = getStreamModeLabel(broadcastMode);
+        localPreviewLabel.textContent = `بث مباشر: ${modeLabel}`;
+        senderStreamStateText.textContent = fallbackReasonMessage
+          ? `البث الحالي: ${modeLabel} (وضع بديل)`
+          : `البث الحالي: ${modeLabel}`;
       }
 
-      // Listen for user stopping share from native browser bar
+      activeBroadcastType = broadcastMode;
+
       const videoTrack = localMediaStream.getVideoTracks()[0];
       if (videoTrack) {
         videoTrack.addEventListener('ended', () => {
@@ -407,9 +550,10 @@
 
       localPreviewVideo.srcObject = localMediaStream;
       localPreviewBox.hidden = false;
-      btnStopShare.hidden = false;
-      btnStartScreenShare.hidden = true;
-      btnStartCameraShare.hidden = true;
+      activeBroadcastControls.hidden = false;
+      primaryScreenShareBlock.hidden = true;
+      fallbackCameraSection.hidden = true;
+      btnSwitchLiveCamera.hidden = broadcastMode === 'screen';
 
       // Setup WebRTC PeerConnection & send SDP Offer
       peerConnection = new RTCPeerConnection(ICE_CONFIG);
@@ -431,16 +575,112 @@
 
       socket.emit('webrtc:offer', {
         sdp: peerConnection.localDescription,
-        mode,
+        mode: broadcastMode,
+        fallbackReason: fallbackReasonMessage,
       });
     } catch (err) {
       stopLocalStream(false);
       senderStreamErrorText.textContent =
         err?.name === 'NotAllowedError'
-          ? 'تم رفض الإذن بمشاركة الشاشة أو الكاميرا.'
-          : err?.message || 'تعذر بدء مشاركة الوسائط.';
+          ? 'تم رفض إذن استخدام الكاميرا أو الميكروفون.'
+          : err?.message || 'تعذر تشغيل الكاميرا على هذا الجهاز.';
       senderStreamError.hidden = false;
     }
+  }
+
+  async function switchLiveCamera() {
+    if (!peerConnection || !localMediaStream) return;
+    if (activeBroadcastType === 'screen') return;
+
+    const nextFacing = selectedCameraFacing === 'environment' ? 'user' : 'environment';
+    const nextMode = nextFacing === 'user' ? 'camera-front' : 'camera-back';
+    senderStreamError.hidden = true;
+    btnSwitchLiveCamera.disabled = true;
+
+    try {
+      const nextStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: nextFacing },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+
+      const newVideoTrack = nextStream.getVideoTracks()[0];
+      const videoSender = peerConnection
+        .getSenders()
+        .find((sender) => sender.track && sender.track.kind === 'video');
+
+      if (!videoSender || typeof videoSender.replaceTrack !== 'function') {
+        nextStream.getTracks().forEach((t) => t.stop());
+        btnSwitchLiveCamera.disabled = false;
+        await startBroadcast(nextMode);
+        return;
+      }
+
+      await videoSender.replaceTrack(newVideoTrack);
+
+      // Stop old video track and swap into localMediaStream
+      const oldVideoTracks = localMediaStream.getVideoTracks();
+      oldVideoTracks.forEach((oldTrack) => {
+        localMediaStream.removeTrack(oldTrack);
+        oldTrack.stop();
+      });
+      localMediaStream.addTrack(newVideoTrack);
+      localPreviewVideo.srcObject = localMediaStream;
+
+      newVideoTrack.addEventListener('ended', () => {
+        stopLocalStream(true);
+      });
+
+      activeBroadcastType = nextMode;
+      updateCameraFacingUI(nextFacing);
+      const modeLabel = getStreamModeLabel(nextMode);
+      localPreviewLabel.textContent = `بث مباشر: ${modeLabel}`;
+      senderStreamStateText.textContent = fallbackReasonMessage
+        ? `البث الحالي: ${modeLabel} (وضع بديل)`
+        : `البث الحالي: ${modeLabel}`;
+
+      socket.emit('stream:status', {
+        state: nextMode,
+        reason: fallbackReasonMessage,
+      });
+    } catch (err) {
+      senderStreamErrorText.textContent =
+        err?.message || 'تعذر التبديل إلى الكاميرا الأخرى على هذا الجهاز.';
+      senderStreamError.hidden = false;
+    } finally {
+      btnSwitchLiveCamera.disabled = false;
+    }
+  }
+
+  function resizeImageToDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('تعذر قراءة الملف المختار.'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('الملف المختار ليس صورة صالحة.'));
+        img.onload = () => {
+          const maxDim = 1600;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const scale = Math.min(maxDim / width, maxDim / height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL('image/jpeg', 0.86));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   // ==================== SOCKET SIGNALING HANDLERS ====================
@@ -454,7 +694,13 @@
     if (currentMode !== 'receiver') return;
     receiverPairingState.hidden = true;
     receiverStageState.hidden = false;
+    remoteSnapshotImage.hidden = true;
+    remoteVideo.hidden = false;
     waitingStreamOverlay.hidden = false;
+    waitingTitle.textContent = 'تم اقتران الهاتف بنجاح';
+    waitingDesc.textContent =
+      'اضغط على زر «بدء مشاركة الشاشة» أو اختر أحد الأوضاع البديلة على هاتفك لبدء العرض هنا.';
+    receiverFallbackNote.hidden = true;
     receiverLiveDot.hidden = true;
     receiverStatusText.textContent = info?.networkVerified
       ? 'الهاتف متصل (نفس الشبكة) · بانتظار بدء البث'
@@ -464,14 +710,47 @@
   socket.on('peer:left', () => {
     if (currentMode !== 'receiver') return;
     closePeerConnection();
+    remoteSnapshotImage.hidden = true;
+    receiverFallbackNote.hidden = true;
     receiverLiveDot.hidden = true;
     receiverPairingState.hidden = false;
     receiverStageState.hidden = true;
   });
 
+  socket.on('stream:status', (data) => {
+    if (currentMode !== 'receiver' || !data) return;
+    if (data.state === 'fallback') {
+      receiverStatusText.textContent = 'الهاتف في الوضع البديل · بانتظار بث الكاميرا أو لقطة';
+      if (data.reason) {
+        receiverFallbackNote.textContent = `سبب التبديل على الهاتف: ${data.reason}`;
+        receiverFallbackNote.hidden = false;
+      }
+      return;
+    }
+
+    const label = getStreamModeLabel(data.state);
+    receiverStatusText.textContent = data.reason
+      ? `متصل · ${label} (وضع بديل)`
+      : `متصل · ${label}`;
+  });
+
+  socket.on('stream:snapshot', (data) => {
+    if (currentMode !== 'receiver' || !data?.imageDataUrl) return;
+    closePeerConnection();
+    remoteVideo.hidden = true;
+    remoteSnapshotImage.src = data.imageDataUrl;
+    remoteSnapshotImage.hidden = false;
+    waitingStreamOverlay.hidden = true;
+    receiverLiveDot.hidden = false;
+    btnToggleMute.disabled = true;
+    receiverStatusText.textContent = `عرض صورة من الهاتف · ${data.fileName || 'لقطة سريعة'}`;
+  });
+
   socket.on('stream:stopped', () => {
     if (currentMode !== 'receiver') return;
     closePeerConnection();
+    remoteSnapshotImage.hidden = true;
+    remoteVideo.hidden = false;
     receiverLiveDot.hidden = true;
     receiverStatusText.textContent = 'توقف البث من الهاتف · بانتظار إعادة التشغيل';
     waitingStreamOverlay.hidden = false;
@@ -511,8 +790,17 @@
         sdp: peerConnection.localDescription,
       });
 
-      receiverStatusText.textContent =
-        data.mode === 'camera' ? 'متصل · بث الكاميرا مباشر' : 'متصل · بث الشاشة مباشر';
+      const modeLabel = getStreamModeLabel(data.mode);
+      receiverStatusText.textContent = data.fallbackReason
+        ? `متصل · ${modeLabel} (وضع بديل)`
+        : `متصل · ${modeLabel}`;
+
+      if (data.fallbackReason) {
+        receiverFallbackNote.textContent = `سبب التبديل: ${data.fallbackReason}`;
+        receiverFallbackNote.hidden = false;
+      } else {
+        receiverFallbackNote.hidden = true;
+      }
     } catch (_err) {
       receiverStatusText.textContent = 'فشل تأسيس البث، حاول إعادة المشاركة من الهاتف';
     }
@@ -612,13 +900,58 @@
   });
 
   btnStartScreenShare.addEventListener('click', () => startBroadcast('screen'));
-  btnStartCameraShare.addEventListener('click', () => startBroadcast('camera'));
+  btnFacingBack.addEventListener('click', () => updateCameraFacingUI('environment'));
+  btnFacingFront.addEventListener('click', () => updateCameraFacingUI('user'));
+  btnStartCameraShare.addEventListener('click', () =>
+    startBroadcast(selectedCameraFacing === 'user' ? 'camera-front' : 'camera-back')
+  );
+  btnSwitchLiveCamera.addEventListener('click', () => switchLiveCamera());
   btnStopShare.addEventListener('click', () => stopLocalStream(true));
+
+  btnSendSnapshot.addEventListener('click', () => {
+    snapshotFileInput.value = '';
+    snapshotFileInput.click();
+  });
+
+  snapshotFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    btnSendSnapshot.disabled = true;
+    snapshotStatusText.textContent = 'جاري تجهيز الصورة وإرسالها للكمبيوتر...';
+    senderStreamError.hidden = true;
+
+    try {
+      stopLocalStream(false);
+      const imageDataUrl = await resizeImageToDataUrl(file);
+      socket.emit(
+        'stream:snapshot',
+        { imageDataUrl, fileName: file.name },
+        (res) => {
+          btnSendSnapshot.disabled = false;
+          if (!res || !res.ok) {
+            snapshotStatusText.textContent = '';
+            senderStreamErrorText.textContent = res?.error || 'تعذر إرسال الصورة.';
+            senderStreamError.hidden = false;
+            return;
+          }
+          snapshotStatusText.textContent = `تم عرض "${file.name}" على شاشة الكمبيوتر.`;
+          senderStreamStateText.textContent = 'البث الحالي: عرض لقطة/صورة على الكمبيوتر';
+        }
+      );
+    } catch (err) {
+      btnSendSnapshot.disabled = false;
+      snapshotStatusText.textContent = '';
+      senderStreamErrorText.textContent = err?.message || 'تعذر معالجة الصورة المختارة.';
+      senderStreamError.hidden = false;
+    }
+  });
 
   btnLeaveRoom.addEventListener('click', () => {
     stopLocalStream(true);
     socket.emit('room:leave');
     activeRoomCode = null;
+    fallbackReasonMessage = '';
     senderControlCard.hidden = true;
     senderJoinCard.hidden = false;
   });

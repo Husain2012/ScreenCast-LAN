@@ -15,6 +15,7 @@ const io = new Server(server, {
   cors: {
     origin: false,
   },
+  maxHttpBufferSize: 5 * 1024 * 1024,
   pingInterval: 15000,
   pingTimeout: 20000,
 });
@@ -389,9 +390,15 @@ io.on('connection', (socket) => {
     if (!room || room.senderSocketId !== socket.id) return;
     if (!data?.sdp || typeof data.sdp !== 'object') return;
 
+    const allowedModes = new Set(['screen', 'camera-back', 'camera-front']);
+    const mode = allowedModes.has(data.mode) ? data.mode : 'screen';
+    const fallbackReason =
+      typeof data.fallbackReason === 'string' ? data.fallbackReason.slice(0, 240) : '';
+
     io.to(room.hostSocketId).emit('webrtc:offer', {
       sdp: data.sdp,
-      mode: data.mode === 'camera' ? 'camera' : 'screen',
+      mode,
+      fallbackReason,
     });
   });
 
@@ -422,6 +429,60 @@ io.on('connection', (socket) => {
     io.to(targetId).emit('webrtc:ice-candidate', {
       candidate: data.candidate,
     });
+  });
+
+  // Stream mode / fallback status updates (Sender -> Host)
+  socket.on('stream:status', (data) => {
+    const membership = socketMembership.get(socket.id);
+    if (!membership || membership.role !== 'sender') return;
+    const room = rooms.get(membership.roomCode);
+    if (!room || room.senderSocketId !== socket.id) return;
+
+    const allowedStates = new Set([
+      'screen',
+      'camera-back',
+      'camera-front',
+      'snapshot',
+      'fallback',
+    ]);
+    const state = allowedStates.has(data?.state) ? data.state : 'fallback';
+    const reason =
+      typeof data?.reason === 'string' ? data.reason.slice(0, 240) : '';
+
+    io.to(room.hostSocketId).emit('stream:status', { state, reason });
+  });
+
+  // Alternative Mode 2: Quick image / screenshot share over verified room (Sender -> Host)
+  socket.on('stream:snapshot', (data, callback) => {
+    const respond = (payload) => {
+      if (typeof callback === 'function') callback(payload);
+    };
+    const membership = socketMembership.get(socket.id);
+    if (!membership || membership.role !== 'sender') {
+      return respond({ ok: false, error: 'غير مصرح بإرسال المحتوى.' });
+    }
+    const room = rooms.get(membership.roomCode);
+    if (!room || room.senderSocketId !== socket.id) {
+      return respond({ ok: false, error: 'الغرفة غير متصلة.' });
+    }
+
+    const imageDataUrl = data?.imageDataUrl;
+    if (
+      typeof imageDataUrl !== 'string' ||
+      imageDataUrl.length > 3_500_000 ||
+      !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imageDataUrl)
+    ) {
+      return respond({ ok: false, error: 'صيغة الصورة غير صالحة أو حجمها كبير جداً.' });
+    }
+
+    const fileName =
+      typeof data?.fileName === 'string' ? data.fileName.slice(0, 80) : 'لقطة من الهاتف';
+
+    io.to(room.hostSocketId).emit('stream:snapshot', {
+      imageDataUrl,
+      fileName,
+    });
+    return respond({ ok: true });
   });
 
   // Stream lifecycle notifications (Sender -> Host)
