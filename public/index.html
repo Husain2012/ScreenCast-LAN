@@ -185,14 +185,6 @@
                 playsinline
               ></video>
 
-              <img
-                id="remoteSnapshotImage"
-                class="remote-snapshot"
-                src=""
-                alt="لقطة مشاركة من الهاتف"
-                hidden
-              />
-
               <div id="waitingStreamOverlay" class="waiting-overlay">
                 <div class="waiting-card">
                   <svg
@@ -206,11 +198,10 @@
                     <rect x="7" y="2" width="10" height="20" rx="2" />
                     <path d="M12 18h.01" />
                   </svg>
-                  <h2 class="waiting-title" id="waitingTitle">تم اقتران الهاتف بنجاح</h2>
-                  <p class="waiting-desc" id="waitingDesc">
-                    اضغط على زر «بدء مشاركة الشاشة» أو اختر أحد الأوضاع البديلة على هاتفك لبدء العرض هنا.
+                  <h2 class="waiting-title">تم اقتران الهاتف بنجاح</h2>
+                  <p class="waiting-desc">
+                    اضغط على زر «بدء البث» على شاشة هاتفك لبدء مشاركة الشاشة مباشرة هنا.
                   </p>
-                  <p class="waiting-fallback-note" id="receiverFallbackNote" hidden></p>
                 </div>
               </div>
 
@@ -267,7 +258,7 @@
               </div>
             </div>
 
-            <!-- Connected Broadcast Controls -->
+            <!-- Connected Broadcast Controls (Screen Share Only) -->
             <div id="senderControlCard" class="sender-card" hidden>
               <div class="sender-connected-header">
                 <div>
@@ -290,88 +281,34 @@
                 </button>
               </div>
 
-              <!-- Automatic Browser Capability / Fallback Notice -->
-              <div id="senderCapabilityNotice" class="alert-box alert-warning" hidden>
-                <div class="alert-title" id="senderFallbackTitle">
-                  تم التبديل إلى الوضع البديل تلقائياً
-                </div>
-                <div class="alert-message" id="senderFallbackReasonText">
-                  متصفح الهاتف الحالي لا يسمح بمشاركة شاشة النظام عبر المتصفح. يمكنك بث الكاميرا فوراً أو إرسال صورة سريعة للكمبيوتر أدناه.
-                </div>
-              </div>
-
               <div id="senderStreamError" class="alert-box alert-error" role="alert" hidden>
-                <div class="alert-title">تعذر تشغيل الوسائط</div>
+                <div class="alert-title">تعذر مشاركة الشاشة</div>
                 <div class="alert-message" id="senderStreamErrorText"></div>
               </div>
 
-              <!-- Primary Screen Share Action -->
-              <div id="primaryScreenShareBlock" class="sender-actions-stack">
+              <div class="sender-actions-stack">
                 <button
                   type="button"
                   id="btnStartScreenShare"
                   class="btn btn-primary btn-lg"
                 >
-                  بدء مشاركة الشاشة
+                  بدء البث
                 </button>
-              </div>
 
-              <!-- Alternative Mode 1: Camera Broadcast -->
-              <div class="fallback-section" id="fallbackCameraSection">
-                <div class="fallback-section-header">
-                  <div class="fallback-section-title">الوضع البديل 1 · بث الكاميرا المباشر</div>
-                  <div class="camera-facing-switch" role="group" aria-label="اختيار الكاميرا">
-                    <button
-                      type="button"
-                      id="btnFacingBack"
-                      class="facing-btn is-active"
-                      data-facing="environment"
-                    >
-                      خلفية
-                    </button>
-                    <button
-                      type="button"
-                      id="btnFacingFront"
-                      class="facing-btn"
-                      data-facing="user"
-                    >
-                      أمامية
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  id="btnStartCameraShare"
-                  class="btn btn-secondary btn-lg"
-                >
-                  بث الكاميرا بدلاً من الشاشة
-                </button>
-              </div>
-
-              <!-- Active Broadcast Controls (Switch Camera + Stop) -->
-              <div id="activeBroadcastControls" class="sender-actions-stack" hidden>
-                <button
-                  type="button"
-                  id="btnSwitchLiveCamera"
-                  class="btn btn-secondary btn-lg"
-                  hidden
-                >
-                  تبديل إلى الكاميرا الأمامية
-                </button>
                 <button
                   type="button"
                   id="btnStopShare"
                   class="btn btn-danger btn-lg"
+                  hidden
                 >
-                  إيقاف البث المباشر
+                  إيقاف البث
                 </button>
               </div>
 
               <div id="localPreviewBox" class="local-preview-box" hidden>
                 <div class="local-preview-header">
                   <span class="live-indicator"></span>
-                  <span id="localPreviewLabel">البث المباشر نشط الآن</span>
+                  <span>يتم الآن بث شاشة الهاتف مباشرة</span>
                 </div>
                 <video
                   id="localPreviewVideo"
@@ -380,45 +317,6 @@
                   muted
                   playsinline
                 ></video>
-              </div>
-
-              <!-- Alternative Mode 2: Quick Snapshot Share + External App Guide -->
-              <div class="fallback-section">
-                <div class="fallback-section-title">
-                  الوضع البديل 2 · مشاركة لقطة سريعة أو تطبيق خارجي
-                </div>
-                <p class="fallback-help-text">
-                  لأسباب أمنية في أنظمة الهواتف، تمنع متصفحات الجوال (مثل Safari وChrome على iOS وبعض أجهزة Android) التقاط شاشة النظام مباشرة.
-                </p>
-
-                <div class="snapshot-upload-row">
-                  <input
-                    type="file"
-                    id="snapshotFileInput"
-                    accept="image/*"
-                    hidden
-                  />
-                  <button
-                    type="button"
-                    id="btnSendSnapshot"
-                    class="btn btn-ghost btn-lg"
-                  >
-                    إرسال صورة أو لقطة شاشة للكمبيوتر
-                  </button>
-                  <div id="snapshotStatusText" class="snapshot-status" aria-live="polite"></div>
-                </div>
-
-                <div class="native-tips-box">
-                  <div class="native-tips-title">هل تحتاج لبث شاشة النظام بالكامل من الهاتف؟</div>
-                  <ul class="native-tips-list">
-                    <li>
-                      استخدم أداة <strong>scrcpy</strong> المجانية لعرض شاشة Android على الكمبيوتر عبر Wi-Fi أو USB بدقة كاملة.
-                    </li>
-                    <li>
-                      أو استخدم تطبيق أندرويد مخصص يعتمد على واجهة النظام <strong>MediaProjection</strong> لتصوير الشاشة وبثها.
-                    </li>
-                  </ul>
-                </div>
               </div>
             </div>
           </div>
